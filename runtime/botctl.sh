@@ -2,8 +2,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-RUNTIME_DIR="${QQ_MAID_RUNTIME_DIR:-${SCRIPT_DIR}}"
-BINARY="${BOT_BINARY:-${RUNTIME_DIR}/qq-maid-bot}"
+SCRIPT_NAME="$(basename -- "${BASH_SOURCE[0]}")"
+
+if [[ "${SCRIPT_NAME}" == "botctl.sh" && -d "${SCRIPT_DIR}/config" ]]; then
+    DEFAULT_RUNTIME_DIR="${SCRIPT_DIR}"
+else
+    DEFAULT_RUNTIME_DIR="$(CDPATH= cd -- "${SCRIPT_DIR}/../runtime" && pwd)"
+fi
+RUNTIME_DIR="${QQ_MAID_RUNTIME_DIR:-${DEFAULT_RUNTIME_DIR}}"
+
+DEFAULT_BINARY="${RUNTIME_DIR}/qq-maid-bot"
+BINARY="${BOT_BINARY:-${DEFAULT_BINARY}}"
 PID_FILE="${BOT_PID_FILE:-${RUNTIME_DIR}/run/qq-maid-bot.pid}"
 LOG_FILE="${BOT_LOG_FILE:-${RUNTIME_DIR}/logs/qq-maid-bot.log}"
 
@@ -17,18 +26,16 @@ Commands:
   restart   Restart qq-maid-bot
   status    Show process status
   health    Request /healthz
-  console   Check web console route and print its URL
+  console   Show /console/ URL and HTTP status
   logs      Tail the log file
 
 Environment overrides:
-  BOT_BINARY      Executable path, default: runtime/qq-maid-bot
-  BOT_ENV_FILE    Env file to load before starting
-  BOT_PID_FILE    PID file path
-  BOT_LOG_FILE    Log file path
-  LLM_SERVER_URL   LLM base URL, default: http://127.0.0.1:8787
-  LLM_SERVER_HOST  LLM host when LLM_SERVER_URL is unset
-  LLM_SERVER_PORT  LLM port when LLM_SERVER_URL is unset
-  LINES            Number of log lines for logs command
+  BOT_BINARY     Path to qq-maid-bot executable
+  BOT_ENV_FILE   Env file to load before starting
+  BOT_PID_FILE   PID file path
+  BOT_LOG_FILE   Log file path
+  QQ_MAID_RUNTIME_DIR  Runtime directory containing binary/config/logs
+  LINES          Number of log lines for logs command
 EOF
 }
 
@@ -84,6 +91,13 @@ is_running() {
     local pid
     pid="$(read_pid)" || return 1
     kill -0 "${pid}" 2>/dev/null
+}
+
+server_url() {
+    local host port
+    host="${LLM_SERVER_HOST:-127.0.0.1}"
+    port="${LLM_SERVER_PORT:-8787}"
+    echo "${LLM_SERVER_URL:-http://${host}:${port}}"
 }
 
 start() {
@@ -146,11 +160,6 @@ stop() {
     echo "qq-maid-bot stopped"
 }
 
-restart() {
-    stop
-    start
-}
-
 status() {
     if is_running; then
         echo "qq-maid-bot is running, pid=$(read_pid)"
@@ -160,19 +169,9 @@ status() {
     fi
 }
 
-server_url() {
-    local host port
-    host="${LLM_SERVER_HOST:-127.0.0.1}"
-    port="${LLM_SERVER_PORT:-8787}"
-    echo "${LLM_SERVER_URL:-http://${host}:${port}}"
-}
-
 health() {
     load_env
-    command -v curl >/dev/null 2>&1 || {
-        echo "error: curl is required for health" >&2
-        exit 1
-    }
+    command -v curl >/dev/null 2>&1 || die "curl is required for health"
     local url
     url="$(server_url)"
     curl -fsS "${url%/}/healthz"
@@ -181,11 +180,7 @@ health() {
 
 console() {
     load_env
-    command -v curl >/dev/null 2>&1 || {
-        echo "error: curl is required for console" >&2
-        exit 1
-    }
-
+    command -v curl >/dev/null 2>&1 || die "curl is required for console"
     local url status
     url="$(server_url)"
     url="${url%/}/console/"
@@ -208,19 +203,20 @@ case "${command}" in
         stop
         ;;
     restart)
-        restart
+        stop
+        start
         ;;
     status)
         status
+        ;;
+    logs)
+        logs
         ;;
     health)
         health
         ;;
     console)
         console
-        ;;
-    logs)
-        logs
         ;;
     -h|--help|help|"")
         usage

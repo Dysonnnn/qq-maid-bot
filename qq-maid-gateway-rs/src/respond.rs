@@ -555,8 +555,9 @@ pub fn build_respond_content(message: &C2cMessage) -> String {
 }
 
 pub fn build_group_respond_content(message: &GroupMessage) -> String {
+    let content = strip_qq_mentions(&message.content);
     build_respond_content_parts(
-        &message.content,
+        &content,
         message.reply.as_ref(),
         &message.attachments,
     )
@@ -591,6 +592,21 @@ fn append_attachment_notes(content: &mut String, attachments: &[crate::event::At
         }
         content.push_str(&attachment.note());
     }
+}
+
+/// 剥离 QQ 群消息中的 @mention 标记（如 `<@!openid>`）。
+/// GROUP_AT_MESSAGE_CREATE 事件中的 @mention 就是 @机器人本身，
+/// 保留它会阻碍 `/` 命令的解析。
+fn strip_qq_mentions(content: &str) -> String {
+    let mut result = content.to_owned();
+    while let Some(start) = result.find("<@") {
+        let end = match result[start..].find('>') {
+            Some(pos) => start + pos + 1,
+            None => break,
+        };
+        result.replace_range(start..end, "");
+    }
+    result.trim().to_owned()
 }
 
 fn error_info_from_status_body(body: &str) -> Option<RespondErrorInfo> {
@@ -1200,6 +1216,17 @@ Connection: close
         };
 
         assert_eq!(respond_not_ok_to_qq_text(&response), "处理失败，请稍后再试");
+    }
+
+    #[test]
+    fn strip_qq_mention_removes_at_tags_from_group_content() {
+        assert_eq!(strip_qq_mentions("<@!123456> /todo list"), "/todo list");
+        assert_eq!(strip_qq_mentions("<@123456> 你好"), "你好");
+        assert_eq!(
+            strip_qq_mentions("<@!a><@!b> /help"),
+            "/help"
+        );
+        assert_eq!(strip_qq_mentions("纯文本无at"), "纯文本无at");
     }
 
     #[tokio::test]
