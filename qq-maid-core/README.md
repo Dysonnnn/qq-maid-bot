@@ -77,6 +77,8 @@ Todo 提醒当前支持分钟/小时级调度边界：自然语言可以创建�
 
 新增业务源的最小接入方式：在业务自己的调度或写操作中确定 `source_type`、`source_id`、`dedupe_key`、`PushTarget`、`scheduled_at` 和内容快照，调用 `NotificationOutboxStore::upsert`；业务状态取消或失效时调用 `cancel_by_source`；不要修改 `NotificationWorker` 增加业务类型分支。天气预警、系统通知、定时摘要等后续来源可先复用该模型；用户级推送偏好、多渠道路由、重复提醒和历史归档只保留在 `target/channel/kind/payload` 周围扩展的边界，等真实需求出现后再实现策略中心。
 
+进程外的独立推送入口（运维触发发消息、LLM / 其他异常主动上报）由 `scripts/qq-maid-notify-push.py` 提供：`push` / `report` 子命令直接写 `notification_outbox` 表，复用相同投递链路。需求与设计见 `docs/design/notification-outbox-push.md`。
+
 ### `GET /console/` 与 `POST /api/v1/markdown/render`
 
 仅当 `WEB_CONSOLE_ENABLED=true` 时注册。控制台用于本机 Markdown 预览，默认不暴露；Markdown 渲染接口限制请求体 64 KiB，并使用 HTML sanitizer 清理脚本、事件属性和危险链接。
