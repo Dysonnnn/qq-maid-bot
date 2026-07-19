@@ -739,4 +739,70 @@ mod tests {
         let failed = store.get_by_dedupe_key("todo:1:reminder").unwrap().unwrap();
         assert_eq!(failed.status, NotificationStatus::Failed);
     }
+
+    /// 构造一条 manual push 通知，对应 `scripts/qq-maid-notify-push.py` 的 `push` 子命令。
+    ///
+    /// 关键特征：`source_type=manual`、`kind=manual_push`、`account_id=None`（走绑定账号）。
+    /// 这些字段与脚本写入 `notification_outbox` 的内容一致，便于存储层与脚本行为对齐。
+    fn manual_push_request(dedupe_key: &str, target_id: &str) -> NotificationUpsert {
+        NotificationUpsert {
+            source_type: "manual".to_owned(),
+            source_id: format!("private:{target_id}"),
+            dedupe_key: dedupe_key.to_owned(),
+            target: PushTarget::qq_official(PushTargetType::Private, target_id),
+            channel: "qq".to_owned(),
+            kind: "manual_push".to_owned(),
+            payload: json!({"message_type":"text","text":"手动推送"}),
+            scheduled_at: "2026-07-19T09:00:00+08:00".to_owned(),
+            max_attempts: 5,
+            reactivate_cancelled: false,
+        }
+    }
+
+    #[test]
+    fn manual_push_persists_and_is_claimable() {
+        let store = test_store();
+        let task = store
+            .upsert(manual_push_request("manual:push:1", "openid-1"))
+            .unwrap();
+
+        // 写入后处于 pending，且关键字段正确（account_id=None 表示走绑定账号）。
+        assert_eq!(task.source_type, "manual");
+        assert_eq!(task.kind, "manual_push");
+        assert_eq!(task.status, NotificationStatus::Pending);
+        assert_eq!(task.target.platform, QQ_OFFICIAL_PLATFORM);
+        assert_eq!(task.target.account_id, None);
+        assert_eq!(task.target.target_type, PushTargetType::Private);
+        assert_eq!(task.target.target_id, "openid-1");
+
+        // claim_due 不过滤 source_type / kind：manual push 必须能被 NotificationWorker
+        // 领取并投递。这正是“Rust 侧无需改动即可端到端投递 manual push”的前提，
+        // 一旦 claim 逻辑新增来源过滤，本测试会先失败，避免回归。
+        let claimed = store
+            .claim_due("worker-a", 10, "2026-07-19T00:00:00+08:00")
+            .unwrap();
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].source_type, "manual");
+        assert_eq!(claimed[0].status, NotificationStatus::Sending);
+
+        // 投递成功后标记 sent，闭环校验。
+        store.mark_sent(claimed[0].id).unwrap();
+        let sent = store.get_by_dedupe_key("manual:push:1").unwrap().unwrap();
+        assert_eq!(sent.status, NotificationStatus::Sent);
+        assert!(sent.sent_at.is_some());
+    }
+
+    #[test]
+    fn manual_push_group_target_persists_target_type() {
+        let store = test_store();
+        let mut request = manual_push_request("manual:push:group:1", "group-openid-1");
+        request.target = PushTarget::qq_official(PushTargetType::Group, "group-openid-1");
+
+        let task = store.upsert(request).unwrap();
+
+        assert_eq!(task.source_type, "manual");
+        assert_eq!(task.kind, "manual_push");
+        assert_eq!(task.target.target_type, PushTargetType::Group);
+        assert_eq!(task.target.target_id, "group-openid-1");
+    }
 }
