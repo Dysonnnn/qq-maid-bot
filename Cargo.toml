@@ -24,6 +24,11 @@ members = [
 ]
 resolver = "3"
 
+[profile.dev]
+# 开发构建默认关闭调试符号，显著减小 target/ 体积（dev 产物此前占满 4.1G）。
+# 代价：无法用调试器单步/查看局部变量。需要调试时临时改为 debug = true 即可。
+debug = 0
+
 [profile.release]
 # Release 包面向直接部署，默认剥离符号以控制多平台产物体积。
 strip = "symbols"

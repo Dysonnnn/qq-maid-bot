@@ -8,7 +8,7 @@ BOT_BIN := qq-maid-bot
 # 不统计 target/、脚本、配置、README、Makefile。
 STATUS_RUST_PATHS := ':(glob)$(COMMON_DIR)/**/*.rs' ':(glob)$(LLM_DIR)/**/*.rs' ':(glob)$(CORE_DIR)/**/*.rs' ':(glob)$(GATEWAY_DIR)/**/*.rs'
 
-.PHONY: help status build install deploy deploy-local deploy-remote run test test-common test-llm test-core test-gateway common-fmt common-test common-check llm-fmt llm-test llm-check core-fmt core-test core-check gateway-fmt gateway-test gateway-check clean doctor diagnose
+.PHONY: help status build install deploy deploy-local deploy-remote run test test-common test-llm test-core test-gateway common-fmt common-test common-check llm-fmt llm-test llm-check core-fmt core-test core-check gateway-fmt gateway-test gateway-check clean doctor diagnose optimize
 
 help:
 	@echo "make status        查看项目状态和 Rust 源码行数"
@@ -24,6 +24,7 @@ help:
 	@echo "make test-gateway  运行 Rust common 和 QQ C2C gateway fmt、测试和 check"
 	@echo "make diagnose      运行网络和环境诊断脚本"
 	@echo "make clean         清理根目录 Cargo workspace 构建产物"
+	@echo "make optimize      使用 cargo-sweep 一键优化 target/ 构建目录体积"
 
 status:
 	@printf '%s\n' '项目状态:'
@@ -121,3 +122,7 @@ gateway-check:
 
 clean:
 	cargo clean
+
+# optimize 依赖 cargo-sweep（cargo install cargo-sweep），清理不再需要的缓存产物。
+optimize:
+	bash scripts/optimize-target.sh
